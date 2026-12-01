@@ -1,0 +1,19 @@
+services:
+  ps2400-bridge:
+    build: .
+    container_name: ps2400-bridge
+    restart: unless-stopped
+    network_mode: host          # the power station is reached directly on your LAN
+    mem_limit: 192m
+    environment:
+      PS2400_HOST: 192.168.1.100        # your power station's LAN IP (give it a DHCP reservation)
+      MQTT_HOST: 192.168.1.2           # the broker Home Assistant uses
+      # MQTT_USERNAME: ha
+      # MQTT_PASSWORD: change-me
+      # LANDBOOK_REGION: us            # cloud region used only to fetch the device keys
+      # PS2400_DEVICE_KEY: ABCDEF123456 # only if your account has more than one unit
+      # PS2400_TRACE: "1"              # log every raw property change (for mapping work)
+      TZ: UTC
+    volumes:
+      - ./config:/config         # creds.json + cached device keys (chmod 600)
+      - ./logs:/logs

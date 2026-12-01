@@ -1,0 +1,6 @@
+config/
+logs/
+creds.json
+device_cache.json
+.env
+__pycache__/
