@@ -2,5 +2,7 @@ config/
 logs/
 creds.json
 device_cache.json
+energy_state.json
 .env
 __pycache__/
+ecoworthy-share/

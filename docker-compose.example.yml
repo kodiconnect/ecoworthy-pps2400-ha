@@ -6,14 +6,17 @@ services:
     network_mode: host          # the power station is reached directly on your LAN
     mem_limit: 192m
     environment:
-      PS2400_HOST: 192.168.1.100        # your power station's LAN IP (give it a DHCP reservation)
+      PS2400_HOST: 192.168.1.100        # your power station's LAN IP (DHCP reservation recommended)
+      PS2400_AUTO_DISCOVER: "1"         # auto-scan the /24 subnet on port 6607 if the DHCP IP changes
+      PS2400_CAPACITY_WH: "2048"        # rated Wh capacity (used for Energy Remaining estimate)
       MQTT_HOST: 192.168.1.2           # the broker Home Assistant uses
       # MQTT_USERNAME: ha
       # MQTT_PASSWORD: change-me
       # LANDBOOK_REGION: us            # cloud region used only to fetch the device keys
       # PS2400_DEVICE_KEY: ABCDEF123456 # only if your account has more than one unit
+      # MQTT_TOPIC_ROOT: ps2400        # change if running one bridge per unit
       # PS2400_TRACE: "1"              # log every raw property change (for mapping work)
       TZ: UTC
     volumes:
-      - ./config:/config         # creds.json + cached device keys (chmod 600)
+      - ./config:/config         # creds.json, cached device keys, and energy_state.json
       - ./logs:/logs

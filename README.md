@@ -1,41 +1,50 @@
 # ECO-WORTHY / ALLWEI PPS2400 → Home Assistant
 
-A small bridge that connects an **ECO-WORTHY / ALLWEI PPS2400** power station to **Home Assistant**. It talks to the unit over your local network and shows it in HA through MQTT discovery.
+A local-LAN MQTT bridge and bespoke Home Assistant dashboard card for the **ECO-WORTHY / ALLWEI PPS2400** power station.
 
 It's not affiliated with ECO-WORTHY, ALLWEI or Landbook. It's a community project that comes with no warranty.
 
-- **Local control.** The bridge talks to the power station directly over its LAN protocol (TCP 6607). The vendor cloud is used only once, to fetch the unit's local keys, and those keys are cached afterwards. If the cloud goes down, the bridge keeps running.
-- **No custom HA integration to install.** Everything shows up through HA's standard MQTT integration as one device, **PS2400**.
-- **Tested on:** PPS2400-3Plus. Other PPS2400 variants that use the same Landbook app will probably work. Please open an issue with your results.
+- **Local control.** Talks directly to the power station over its local LAN protocol (TCP 6607). The vendor cloud is used only once to fetch the unit's local keys, which are cached afterwards.
+- **DHCP drift resilient.** Automatically scans your `/24` subnet on port `6607` and authenticates with your cached keys if the unit's IP changes.
+- **100% of TSL controls mapped.** Every writable setting exposed by the device TSL (15/15) is mapped into Home Assistant via standard MQTT discovery — no custom Python HA integration required.
+- **HA Energy Dashboard ready.** Persistent trapezoidal `kWh` counters (`total_increasing`) for Solar input, Wall AC input, and AC output.
+- **Custom modern Lovelace card.** Includes [`ps2400-card.js`](ps2400-card.js), a zero-dependency dark energy console with animated battery ring, live power-flow schematic, tactile output controls, segmented charge speed selector, interactive HA history chart, and collapsible settings drawer.
+- **Tested on:** PPS2400-3Plus. Other PPS2400 / Landbook-app variants will likely work — please open an issue with your results.
 
-## What you get in Home Assistant
+## What you get in Home Assistant (34 entities)
 
+### Live Telemetry & Energy
 | Entity | Type | Notes |
 |---|---|---|
 | Battery | sensor (%) | |
-| Time remaining | sensor (min) | Jumps when the load changes |
-| Time to full | sensor (min) | Only shown while charging; "unknown" otherwise |
-| Charging | binary_sensor | |
-| Total input / Solar input / AC input | sensor (W) | Total = solar + AC |
+| Energy remaining | sensor (Wh) | Derived from `battery % × PS2400_CAPACITY_WH` |
+| Net power | sensor (W) | `total_input - ac_out_power` |
+| Operating state | sensor | `Solar Charging`, `AC Charging`, `Dual Charging`, `Pass-Through`, `Discharging`, `Standby` |
+| Total input / Solar input / AC input | sensor (W) | Total = solar (XT60) + AC wall |
 | AC out power | sensor (W) | |
-| AC out, DC 12V out, USB out | switch | |
-| ATS, Super power, Breathing lamp | switch | |
-| Charge mode | select | N-Charging / Q-Charging / S-Charging |
-| LED light | select | Off / Low / Medium / High / SOS |
-| Screen brightness | select | Normal / High |
-| Screen on | binary_sensor (diagnostic) | The display sleeps a few seconds after any change |
-| Eco mode, Eco power (W), Eco time (min) | switch + numbers | The unit's auto-off: outputs turn off after *Eco time* below *Eco power* |
+| Time remaining | sensor (min) | Jumps when load changes |
+| Time to full | sensor (min) | Shown while charging; `unknown` when idle |
+| Charging | binary_sensor | `device_class: battery_charging` |
+| Solar / Wall charge / AC output energy | sensor (kWh) | Persistent `total_increasing` counters for HA's Energy Dashboard |
+| Screen on | binary_sensor (diagnostic) | Display sleeps a few seconds after any change |
+| Last seen / IP address | sensor (diagnostic) | Remain readable even when the station is offline |
 
-There's a ready-made dashboard in [`ps2400_dashboard.yaml`](ps2400_dashboard.yaml).
-
-## Requirements
-
-- The power station on Wi-Fi, set up in the **Landbook** app. Give it a DHCP reservation so its IP doesn't change.
-- An MQTT broker that Home Assistant already uses, such as the Mosquitto add-on, with HA's MQTT integration set up.
-- Docker on a machine on the same LAN, or Python 3.11+ if you'd rather run it directly.
-- The machine running the bridge must be able to reach the power station on TCP 6607. If it's on an IoT VLAN, allow that through your firewall.
+### Controls (15/15 TSL RW properties)
+| Entity | Type | Notes |
+|---|---|---|
+| AC out, DC 12V out, USB out | switch | Output port controls |
+| ATS, Super power, Breathing lamp | switch | Feature toggles |
+| Charge mode | select | `N-Charging` / `Q-Charging` / `S-Charging` |
+| LED light | select | `Off` / `Low` / `Medium` / `High` / `SOS` |
+| Screen brightness | select | `Normal` / `High` |
+| Eco mode, Eco power (W), Eco time (min) | switch + numbers | AC inverter auto-shutoff below threshold |
+| Unit standby, DC standby, Screen timeout | number (min, config) | Hardware auto-standby timers |
+| FIT electricity rate | number (config) | `0.0000`–`99.9999` float rate setting |
+| Currency | select (config) | `USD` / `EUR` / `RMB` |
 
 ## Setup
+
+### 1. Run the MQTT bridge
 
 ```bash
 git clone https://github.com/kodiconnect/ecoworthy-pps2400-ha.git
@@ -55,71 +64,76 @@ Within a few seconds, a **PS2400** device appears under *Settings → Devices & 
 ```bash
 pip install landbook-api==0.10.1 paho-mqtt==2.2.0 cryptography pycryptodome
 PS2400_HOST=192.168.1.100 MQTT_HOST=192.168.1.2 \
-PS2400_CREDS=./config/creds.json PS2400_KEY_CACHE=./config/device_cache.json PS2400_LOG=./logs/bridge.log \
+PS2400_CREDS=./config/creds.json PS2400_KEY_CACHE=./config/device_cache.json \
+PS2400_ENERGY_STATE=./config/energy_state.json PS2400_LOG=./logs/bridge.log \
 python3 ps2400_ha_bridge.py
 ```
 
-> **macOS note:** macOS's *Local Network* privacy setting silently blocks background or launchd-started Python from reaching hosts on the same subnet (you get EHOSTUNREACH). Run the bridge in Docker or on a Linux box instead.
+> **macOS note:** macOS's *Local Network* privacy setting silently blocks background or launchd-started Python from reaching hosts on the same subnet (`EHOSTUNREACH`). Run the bridge in Docker or on a Linux host instead.
 
-### Configuration (environment variables)
+### 2. Install the Custom Energy Console Card
 
-| Variable | Default | |
+1. Copy [`ps2400-card.js`](ps2400-card.js) to your Home Assistant `www` folder:
+   ```text
+   /config/www/ps2400-card/ps2400-card.js
+   ```
+2. In Home Assistant, go to **Settings → Dashboards → ⋮ → Resources → Add Resource**:
+   - **URL:** `/local/ps2400-card/ps2400-card.js`
+   - **Resource type:** `JavaScript Module`
+3. Create a dashboard (or add a panel view) using [`ps2400_dashboard.yaml`](ps2400_dashboard.yaml):
+   ```yaml
+   type: custom:ps2400-card
+   title: PPS2400 Power Station
+   capacity_wh: 2048
+   prefix: ps2400   # optional: match MQTT_TOPIC_ROOT for multi-unit setups
+   ```
+
+## Configuration (environment variables)
+
+| Variable | Default | Notes |
 |---|---|---|
 | `PS2400_HOST` | *(required)* | Power station LAN IP |
 | `PS2400_PORT` | `6607` | |
+| `PS2400_AUTO_DISCOVER` | `1` | Set to `0` to disable `/24` subnet scan fallback on IP drift |
+| `PS2400_CAPACITY_WH` | `2048` | Rated capacity in Wh (for Energy Remaining) |
 | `MQTT_HOST` | *(required)* | |
 | `MQTT_PORT` | `1883` | |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | none | |
 | `LANDBOOK_EMAIL` / `LANDBOOK_PASSWORD` | none | Alternative to `creds.json` |
 | `LANDBOOK_REGION` | `us` | |
 | `PS2400_DEVICE_KEY` | first device | Picks a unit when your account has several |
-| `MQTT_TOPIC_ROOT` | `ps2400` | Change it if you run one bridge per unit |
+| `MQTT_TOPIC_ROOT` | `ps2400` | Change per unit if running multiple bridges |
 | `HA_DISCOVERY_PREFIX` | `homeassistant` | |
 | `PS2400_TRACE` | off | Set to `1` to log every raw property change |
-| `PS2400_CREDS` / `PS2400_KEY_CACHE` / `PS2400_LOG` | `/config/...`, `/logs/...` | |
+| `PS2400_CREDS` / `PS2400_KEY_CACHE` / `PS2400_ENERGY_STATE` / `PS2400_LOG` | `/config/...`, `/logs/...` | Persistence paths |
 
-**Run only one copy per power station.** Two bridges fight over the unit's single local session and the MQTT client id.
-
-### MQTT topics
-
-- State: `<root>/state/<object>` (retained)
-- Commands: `<root>/set/<object>`
-  - switches take `ON` / `OFF`
-  - selects take the option label
-  - numbers take an integer
-- Availability: `<root>/status`. It reads `online` only while both the broker and the power station are connected. The MQTT last-will sets it to `offline`.
+**Run only one copy per power station.** Two bridges fight over the unit's single local session and MQTT client id.
 
 ## Protocol notes (property ids)
 
-The local protocol and cloud key fetch come from [`landbook-api`](https://github.com/zackwag/landbook-api) (MIT). The id-to-meaning map below was worked out on a PPS2400-3Plus by toggling things in the app with `PS2400_TRACE=1`.
+The local protocol and cloud key fetch come from [`landbook-api`](https://github.com/zackwag/landbook-api) (MIT).
 
-| id | Meaning |
-|---|---|
-| 1 | Battery % |
-| 2 | Minutes remaining |
-| 3 | Minutes to full. Stale when not charging; *not* USB power |
-| 4 | Total input W (= 48 + 50) |
-| 5 | AC output W (45 mirrors it) |
-| 15 | Charging flag |
-| 27 | Charge mode enum: 1 = N, 2 = Q, 3 = S. It sometimes reports 0, which is ignored |
-| 29 / 30 / 41 | ATS / Super power / Breathing lamp |
-| 31 | Screen brightness: 0 = Normal, 1 = High while awake; a large negative sentinel while the display is asleep |
-| 32 / 55 / 56 | USB / DC 12V / AC output switches |
-| 34 | Eco struct: {1: on/off, 2: power threshold W, 3: time min} |
-| 46 | LED: 0 = Off … 4 = SOS |
-| 48 | Solar (XT60) input W |
-| 50 | AC input W |
+| id | Meaning | Status |
+|---|---|---|
+| 1 | Battery % | Verified |
+| 2 | Minutes remaining | Verified |
+| 3 | Minutes to full (stale when idle) | Verified |
+| 4 | Total input W (`= 48 + 50`) | Verified |
+| 5 | AC output W (`45` mirrors it) | Verified |
+| 15 | Charging flag (`0`/`1`) | Verified |
+| 16 / 17 / 19 | Unit standby / Screen timeout / DC standby (min) | TSL RW |
+| 27 | Charge mode enum (`1`=N, `2`=Q, `3`=S; `0` ignored) | Verified |
+| 29 / 30 / 41 | ATS / Super power / Breathing lamp | Verified |
+| 31 | Screen brightness (`0`=Normal, `1`=High; negative sentinel when asleep) | Verified |
+| 32 / 55 / 56 | USB / DC 12V / AC output switches | Verified |
+| 34 | Eco struct (`1`=on/off, `2`=power W, `3`=time min) | Verified |
+| 42 / 43 | FIT electricity rate (float) / Currency (`0`=USD, `1`=EUR, `2`=RMB) | TSL RW |
+| 46 | LED (`0`=Off … `4`=SOS) | Verified |
+| 48 | Solar (XT60) input W | Verified |
+| 50 | AC input W | Verified |
+| 28, 44, 47, 49 | Unidentified read-only telemetry (likely DC/USB watts, inverter temp, or fault codes) | Help wanted |
 
-If your unit reports something different, run with `PS2400_TRACE=1`, toggle the setting in the app, and open an issue with the log lines.
-
-## Design notes
-
-These rules each come from a real bug found while building the bridge:
-
-- **Nothing blocks paho's network thread.** Device writes can take seconds, so commands are queued and run by a worker thread.
-- **Discovery, state and availability are all retained,** so HA has values immediately after any restart.
-- **Everything is re-published** after any reconnect, and every 5 minutes as a resync.
-- **State values are published as plain values** that HA can read directly. An early version published JSON without a `value_template`, so selects showed "unknown".
+If you can trigger `28`, `44`, `47`, or `49` (for example, by plugging a load into DC 12V or USB-C while running with `PS2400_TRACE=1`), please open an issue or PR!
 
 ## License
 
