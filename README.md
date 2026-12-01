@@ -2,6 +2,8 @@
 
 A local-LAN MQTT bridge and bespoke Home Assistant dashboard card for the **ECO-WORTHY / ALLWEI PPS2400** power station.
 
+![PPS2400 Energy Console Dashboard](docs/dashboard-preview.png)
+
 It's not affiliated with ECO-WORTHY, ALLWEI or Landbook. It's a community project that comes with no warranty.
 
 - **Local control.** Talks directly to the power station over its local LAN protocol (TCP 6607). The vendor cloud is used only once to fetch the unit's local keys, which are cached afterwards.
