@@ -121,6 +121,10 @@ mosquitto_pub -h <broker> -t ps2400/state/battery -m 45 -r
 
 **Run only one copy per power station.** Two bridges fight over the unit's single local session and MQTT client id.
 
+## Trip log
+
+If AC output drops from over 300 W straight to 0 while the AC out switch is still on (an overload or protection trip), the bridge appends one JSON line to `trips.jsonl` next to its log file (override with `PS2400_TRIP_LOG`). Each line holds every numeric field for the 2 minutes before and 30 seconds after the trip, including the unidentified ids, so trips can be compared later. The file is never rotated.
+
 ## Protocol notes (property ids)
 
 The local protocol and cloud key fetch come from [`landbook-api`](https://github.com/zackwag/landbook-api) (MIT).

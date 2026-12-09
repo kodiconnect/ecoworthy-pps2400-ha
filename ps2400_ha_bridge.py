@@ -26,6 +26,7 @@ and the device's single local session.
 
 Configuration is by environment variable; see README.md.
 """
+import collections
 import concurrent.futures
 import datetime
 import ipaddress
@@ -426,12 +427,83 @@ def apply_field(f, force=False):
         set_value(obj, label, force)
 
 
+# ---------------- trip recorder ----------------
+# When AC output falls from >TRIP_FROM_W straight to 0 while the AC out switch is
+# still on (an overload / protection trip), append one JSON line to TRIP_LOG with
+# every scalar field for the TRIP_PRE_S before and TRIP_POST_S after. Permanent
+# record (not rotated), independent of HA's recorder retention.
+TRIP_LOG = os.environ.get("PS2400_TRIP_LOG") or os.path.join(os.path.dirname(LOG_FILE) or ".", "trips.jsonl")
+TRIP_FROM_W = 300
+TRIP_PRE_S = 120
+TRIP_POST_S = 30
+_trip_lock = threading.Lock()
+_trip_snap = {}
+_trip_hist = collections.deque()
+_trip = None
+
+
+def _iso(ts):
+    return datetime.datetime.fromtimestamp(ts).astimezone().isoformat(timespec="seconds")
+
+
+def _trip_flush(reason):
+    global _trip
+    t, _trip = _trip, None
+    t["closed_by"] = reason
+    try:
+        with open(TRIP_LOG, "a") as fh:
+            fh.write(json.dumps(t, separators=(",", ":")) + "\n")
+        log.warning("TRIP recorded at %s: load %s W, AC in %s W, battery %s%% -> %s",
+                    t["trip_at"], t["load_before_w"], t["ac_input_w"], t["battery"], TRIP_LOG)
+    except OSError as e:
+        log.warning("could not write trip log: %s", e)
+
+
+def trip_record(fields):
+    global _trip
+    now = time.time()
+    with _trip_lock:
+        prev_out = _trip_snap.get(5)
+        for f in fields:
+            if isinstance(f.value, (bool, int, float)):
+                _trip_snap[f.id] = int(f.value) if isinstance(f.value, bool) else f.value
+        row = {"t": _iso(now), **{str(k): v for k, v in sorted(_trip_snap.items())}}
+        _trip_hist.append((now, row))
+        while _trip_hist and now - _trip_hist[0][0] > TRIP_PRE_S:
+            _trip_hist.popleft()
+        if _trip is not None:
+            _trip["after"].append(row)
+            if now >= _trip["_until"]:
+                _trip.pop("_until", None)
+                _trip_flush("post-window")
+            return
+        out = _trip_snap.get(5)
+        if (prev_out is not None and float(prev_out) > TRIP_FROM_W and out is not None
+                and float(out) == 0 and _trip_snap.get(56)):
+            _trip = {"trip_at": _iso(now), "load_before_w": prev_out,
+                     "ac_input_w": _trip_snap.get(50), "battery": _trip_snap.get(1),
+                     "before": [r for _, r in _trip_hist], "after": [], "_until": now + TRIP_POST_S}
+            log.warning("TRIP detected: AC out %s W -> 0 with AC out switch on", prev_out)
+
+
+def trip_on_disconnect():
+    with _trip_lock:
+        if _trip is not None:
+            _trip["disconnected_at"] = _iso(time.time())
+            _trip.pop("_until", None)
+            _trip_flush("device-disconnect")
+
+
 TRACE = os.environ.get("PS2400_TRACE") == "1"   # log every changed raw field (protocol mapping work)
 _trace_last = {}
 
 
 def on_update(fields):
     touch_last_seen()
+    try:
+        trip_record(fields)
+    except Exception:
+        log.exception("trip recorder failed")
     if TRACE:
         for f in fields:
             key = repr(f.value)
@@ -447,6 +519,7 @@ def on_update(fields):
 
 def on_device_disconnect():
     log.warning("PS2400 connection lost")
+    trip_on_disconnect()
     reset_energy_timestamps()
     save_energy_state(force=True)
     set_availability()
