@@ -90,6 +90,16 @@ python3 ps2400_ha_bridge.py
    prefix: ps2400   # optional: match MQTT_TOPIC_ROOT for multi-unit setups
    ```
 
+### 3. Low-battery alerts (optional)
+
+[`examples/low-battery-alert.yaml`](examples/low-battery-alert.yaml) is a ready-made automation that pushes to your phone when the battery drops below 50%, 20% and 10% while nothing is charging it. The 20% and 10% pushes are iOS critical alerts. Change `notify.mobile_app_your_phone` to your own notify action.
+
+To test it without draining the battery, publish a fake reading; the bridge overwrites it with the real value at its next poll:
+
+```bash
+mosquitto_pub -h <broker> -t ps2400/state/battery -m 45 -r
+```
+
 ## Configuration (environment variables)
 
 | Variable | Default | Notes |

@@ -1,0 +1,47 @@
+# Low-battery push notifications for the PPS2400.
+# Paste into automations.yaml (or Settings -> Automations -> Edit in YAML),
+# then change notify.mobile_app_your_phone to your own notify action.
+#
+# Fires once each time the battery drops below 50%, 20% and 10% while the
+# station is not charging. 20% and 10% are iOS critical alerts (they sound
+# through silent mode / Focus); drop the `push:` block on Android.
+- id: ps2400_low_battery
+  alias: PS2400 - low battery warning
+  description: Power station draining with no charge input. Heads-up at 50%, critical
+    push at 20% and 10%.
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.ps2400_battery
+    below: 50
+    id: '50'
+  - trigger: numeric_state
+    entity_id: sensor.ps2400_battery
+    below: 20
+    id: '20'
+  - trigger: numeric_state
+    entity_id: sensor.ps2400_battery
+    below: 10
+    id: '10'
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.ps2400_charging
+    state: 'off'
+  actions:
+  - variables:
+      critical: "{{ trigger.id in ['20', '10'] }}"
+  - action: notify.mobile_app_your_phone
+    data:
+      title: "Power station at {{ states('sensor.ps2400_battery') }}%"
+      message: >-
+        {{ states('sensor.ps2400_time_remaining') }} min left at
+        {{ states('sensor.ps2400_ac_out_power') | float(0) | round(0) | int }} W out.
+        Nothing is charging it.
+      data:
+        group: ps2400
+        tag: ps2400-low
+        push:
+          sound:
+            name: default
+            critical: "{{ 1 if critical else 0 }}"
+            volume: 0.8
+  mode: queued
