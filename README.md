@@ -143,7 +143,7 @@ The local protocol and cloud key fetch come from [`landbook-api`](https://github
 | 46 | LED (`0`=Off … `4`=SOS) | Verified |
 | 48 | Solar (XT60) input W | Verified |
 | 50 | AC input W | Verified |
-| 28, 44, 47, 49 | Unidentified read-only telemetry (likely DC/USB watts, inverter temp, or fault codes) | Help wanted |
+| 28, 44, 47, 49 | Unidentified read-only telemetry (likely DC/USB watts, inverter temp, or fault codes). Published as diagnostic `sensor.ps2400_raw_<id>` so HA records their history | Help wanted |
 
 If you can trigger `28`, `44`, `47`, or `49` (for example, by plugging a load into DC 12V or USB-C while running with `PS2400_TRACE=1`), please open an issue or PR!
 

@@ -92,6 +92,9 @@ SENSORS = {
     5: ("ac_out_power", "AC out power", "W", "power"),         # verified with a ~440 W load (45 mirrors it)
     2: ("time_remaining", "Time remaining", "min", "duration"),
 }
+# Unidentified read-only ids, published as diagnostic "Raw <id>" sensors so HA
+# records their history (one is likely a fault/protection code). See README.
+UNKNOWN_IDS = (28, 44, 47, 49)
 # id: (object, name)
 SWITCHES = {
     56: ("ac_out", "AC out"),
@@ -288,6 +291,9 @@ def publish_discovery():
               "entity_category": "diagnostic"}, with_availability=False)
     discovery("sensor", "ip_address", "IP address", {"icon": "mdi:ip-network",
               "entity_category": "diagnostic"}, with_availability=False)
+    for fid in UNKNOWN_IDS:
+        discovery("sensor", f"raw_{fid}", f"Raw {fid}", {"state_class": "measurement",
+                  "icon": "mdi:help-circle-outline", "entity_category": "diagnostic"})
     # Controls
     for _, (obj, name) in SWITCHES.items():
         discovery("switch", obj, name, {"command_topic": cmd_topic(obj)})
@@ -393,6 +399,8 @@ def apply_field(f, force=False):
             # "None" makes the HA MQTT sensor show unknown instead of a stale number
             to_full = charge_state["to_full"] if charge_state["charging"] else None
             set_value("time_to_full", "None" if to_full is None else to_full, force)
+    elif f.id in UNKNOWN_IDS:
+        set_value(f"raw_{f.id}", f.value, force)
     elif f.id in SWITCHES:
         set_value(SWITCHES[f.id][0], "ON" if f.value else "OFF", force)
     elif f.id in NUMBERS:
