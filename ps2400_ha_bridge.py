@@ -90,12 +90,15 @@ SENSORS = {
     4: ("charge_power", "Total input", "W", "power"),          # 48 + 50
     48: ("solar_input", "Solar input", "W", "power"),          # verified: 100 W into XT60
     50: ("ac_input", "AC input", "W", "power"),                # verified: ~1500 W Q-Charging
-    5: ("ac_out_power", "AC out power", "W", "power"),         # verified with a ~440 W load (45 mirrors it)
+    5: ("total_out_power", "Total output", "W", "power"),      # verified: AC + DC 12V + USB (rises with DC/USB load while AC is off)
+    45: ("ac_out_power", "AC out power", "W", "power"),        # verified: AC inverter only (stays 0 with DC/USB load)
+    44: ("dc_out_power", "DC 12V out power", "W", "power"),    # verified: 15-33 W load with only the 12V port on
+    49: ("usb_out_power", "USB out power", "W", "power"),      # verified: 13-26 W load with only USB on
     2: ("time_remaining", "Time remaining", "min", "duration"),
 }
 # Unidentified read-only ids, published as diagnostic "Raw <id>" sensors so HA
 # records their history (one is likely a fault/protection code). See README.
-UNKNOWN_IDS = (28, 44, 47, 49)
+UNKNOWN_IDS = (28, 47)
 # id: (object, name)
 SWITCHES = {
     56: ("ac_out", "AC out"),
@@ -134,7 +137,7 @@ values = {}                         # object -> last published payload
 eco = {ECO_SW: None, ECO_PWR: None, ECO_TIME: None}
 eco_lock = threading.Lock()
 charge_state = {"charging": None, "to_full": None}
-power_state = {"battery": None, "charge_power": 0.0, "solar_input": 0.0, "ac_input": 0.0, "ac_out_power": 0.0}
+power_state = {"battery": None, "charge_power": 0.0, "solar_input": 0.0, "ac_input": 0.0, "ac_out_power": 0.0, "total_out_power": 0.0}
 cmd_q: "queue.Queue[tuple[str, str]]" = queue.Queue(maxsize=50)
 mqtt_up = threading.Event()         # set by on_connect, consumed by main loop
 resync_now = threading.Event()      # set after a PS2400 (re)connect
@@ -267,6 +270,9 @@ def discovery(platform, obj, name, extra, with_availability=True):
 
 
 def publish_discovery():
+    # Retired entities (ids since identified): empty retained config removes them from HA.
+    for obj in ("raw_44", "raw_49"):
+        pub(f"{DISCOVERY_PREFIX}/sensor/{UID}/{obj}/config", "")
     for _, (obj, name, unit, dclass) in SENSORS.items():
         discovery("sensor", obj, name, {"unit_of_measurement": unit, "device_class": dclass,
                                         "state_class": "measurement"})
@@ -325,8 +331,8 @@ def publish_derived(force=False):
     solar = power_state["solar_input"]
     ac_in = power_state["ac_input"]
     total_in = power_state["charge_power"]
-    ac_out = power_state["ac_out_power"]
-    net = round(total_in - ac_out)
+    out = power_state["total_out_power"]
+    net = round(total_in - out)
     set_value("net_power", net, force)
 
     if power_state["battery"] is not None:
@@ -336,7 +342,7 @@ def publish_derived(force=False):
     has_solar = solar > 0
     has_ac_in = ac_in > 0
     has_in = has_solar or has_ac_in or total_in > 0
-    has_out = ac_out > 0
+    has_out = out > 0
     if has_in and has_out:
         op = "Pass-Through"
     elif has_solar and has_ac_in:
@@ -463,7 +469,7 @@ def trip_record(fields):
     global _trip
     now = time.time()
     with _trip_lock:
-        prev_out = _trip_snap.get(5)
+        prev_out = _trip_snap.get(45)
         for f in fields:
             if isinstance(f.value, (bool, int, float)):
                 _trip_snap[f.id] = int(f.value) if isinstance(f.value, bool) else f.value
@@ -477,7 +483,7 @@ def trip_record(fields):
                 _trip.pop("_until", None)
                 _trip_flush("post-window")
             return
-        out = _trip_snap.get(5)
+        out = _trip_snap.get(45)
         if (prev_out is not None and float(prev_out) > TRIP_FROM_W and out is not None
                 and float(out) == 0 and _trip_snap.get(56)):
             _trip = {"trip_at": _iso(now), "load_before_w": prev_out,

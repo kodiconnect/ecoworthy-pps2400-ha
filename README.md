@@ -23,7 +23,7 @@ It's not affiliated with ECO-WORTHY, ALLWEI or Landbook. It's a community projec
 | Net power | sensor (W) | `total_input - ac_out_power` |
 | Operating state | sensor | `Solar Charging`, `AC Charging`, `Dual Charging`, `Pass-Through`, `Discharging`, `Standby` |
 | Total input / Solar input / AC input | sensor (W) | Total = solar (XT60) + AC wall |
-| AC out power | sensor (W) | |
+| AC out power / DC 12V out power / USB out power / Total output | sensor (W) | Total = AC + DC + USB |
 | Time remaining | sensor (min) | Jumps when load changes |
 | Time to full | sensor (min) | Shown while charging; `unknown` when idle |
 | Charging | binary_sensor | `device_class: battery_charging` |
@@ -135,7 +135,10 @@ The local protocol and cloud key fetch come from [`landbook-api`](https://github
 | 2 | Minutes remaining | Verified |
 | 3 | Minutes to full (stale when idle) | Verified |
 | 4 | Total input W (`= 48 + 50`) | Verified |
-| 5 | AC output W (`45` mirrors it) | Verified |
+| 5 | Total output W (AC + DC 12V + USB) | Verified |
+| 45 | AC output W (inverter only) | Verified |
+| 44 | DC 12V output W | Verified |
+| 49 | USB output W | Verified |
 | 15 | Charging flag (`0`/`1`) | Verified |
 | 16 / 17 / 19 | Unit standby / Screen timeout / DC standby (min) | TSL RW |
 | 27 | Charge mode enum (`1`=N, `2`=Q, `3`=S; `0` ignored) | Verified |
@@ -147,9 +150,9 @@ The local protocol and cloud key fetch come from [`landbook-api`](https://github
 | 46 | LED (`0`=Off … `4`=SOS) | Verified |
 | 48 | Solar (XT60) input W | Verified |
 | 50 | AC input W | Verified |
-| 28, 44, 47, 49 | Unidentified read-only telemetry (likely DC/USB watts, inverter temp, or fault codes). Published as diagnostic `sensor.ps2400_raw_<id>` so HA records their history | Help wanted |
+| 28, 47 | Unidentified read-only telemetry (`47` reads `2` in standby; likely a status or protection code). Published as diagnostic `sensor.ps2400_raw_<id>` so HA records their history | Help wanted |
 
-If you can trigger `28`, `44`, `47`, or `49` (for example, by plugging a load into DC 12V or USB-C while running with `PS2400_TRACE=1`), please open an issue or PR!
+If you can trigger `28` or `47` (for example, by noting their values when the unit trips or shows a fault, or from `trips.jsonl`), please open an issue or PR!
 
 ## License
 
